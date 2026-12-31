@@ -1,0 +1,62 @@
+<p align="center"><img src="docs/images/banner.svg" width="100%" alt="Rusty Patch: Review and apply updates from package managers"></p>
+<h1 align="center"><img src="docs/images/icon.svg" width="40" height="40" align="middle" alt=""> Rusty Patch</h1>
+
+Review and apply updates from package managers.
+
+## Windows downloads
+
+Choose the download that matches **Settings > System > About > System type**. No GitHub account is required.
+
+| Your PC | Installer | Portable |
+| --- | --- | --- |
+| Intel or AMD (x64) | [Install x64](https://github.com/rusty-win-tools/Patch/releases/latest/download/Patch-windows-x64.msi) | [x64 ZIP](https://github.com/rusty-win-tools/Patch/releases/latest/download/Patch-windows-x64.zip) |
+| Windows on Arm (ARM64) | [Install ARM64](https://github.com/rusty-win-tools/Patch/releases/latest/download/Patch-windows-arm64.msi) | [ARM64 ZIP](https://github.com/rusty-win-tools/Patch/releases/latest/download/Patch-windows-arm64.zip) |
+
+- **Installer:** Close the app before updating. Run the MSI, then open **Rusty Patch** from Start. It installs for your account only. Uninstall in **Settings > Apps** without removing your data or portable copies.
+- **Portable:** Extract the ZIP to a folder and run `Patch.exe`. No setup is required.
+
+Find standalone executables and checksums on the [release page](https://github.com/rusty-win-tools/Patch/releases).
+To verify an MSI, ZIP or EXE, open PowerShell in your download folder and run
+`Get-FileHash .\Patch-windows-x64.msi -Algorithm SHA256`, replacing the filename with yours.
+Compare the hash with the entry for that filename in `SHA256SUMS.txt` from the same release.
+
+## Using Patch
+
+1. Open **Managers** to choose managers for this session. **Check updates** (F5) refreshes their versions and listings and clears the old plan. No external command runs on launch. Checks may contact configured package feeds. Patch never installs missing managers or changes script policy.
+2. Review the manager statuses. **Unavailable** is not the same as up to date. WinGet uses the current user’s App Installer alias and the `winget` community source, not Store apps. Chocolatey uses `ChocolateyInstall\bin\choco.exe` or the standard ProgramData location and its enabled feeds. Scoop uses the PowerShell entry point under `SCOOP` or `%USERPROFILE%\scoop`. Complete any required source agreements or authentication in the manager first.
+3. **Refresh sources and check** is separate and requires authorization. This requests a WinGet catalog refresh, re-queries Chocolatey feeds and, if selected, runs `scoop update`, which can update Scoop itself and its buckets.
+4. Search **Updates** (Ctrl+F) by name, ID, manager, version or feed. **Exclude** saves that manager and exact ID locally, independent of manager pins. **Exclusions > Restore** allows it again. Held or annotated entries cannot be applied. Ambiguous IDs, truncated versions and unsupported table formats are skipped or reported, not guessed.
+5. For one package select **Review**. For a batch use the checkboxes or **Add all matches** (across pages, up to 500 items), then **Review plan**. Inspect every target, including choices now hidden by filters. Close affected apps, review licenses, authorize the actions and choose **Apply updates**. Leaving the review does nothing.
+6. Patch rechecks each target before running its manager. Changes or missing packages require a new plan. WinGet targets an exact ID and version. Chocolatey targets an ID/version with `--yes`, approving manager prompts and package scripts. Scoop targets a name, and its latest bucket version may change. Managers can download installers, run scripts, add dependencies, ask for permission, or require a restart. Patch does not elevate itself, force an update, accept WinGet agreements or provide rollback.
+7. **Stop after current** leaves a running installer or source write alone. Closing waits for it to finish. Read-only checks time out after 120 seconds per command. Review **Activity** for results, exit codes and restart notices. A successful exit is not proof of the installed version; **Check updates** again to verify.
+
+**Limits and privacy.** Listings are limited to 4 MiB and 5,000 recognized updates per manager. CLI formats, localization, pins, access and source freshness affect discovery. Package managers use their own network, cache, telemetry and trust settings. Patch stores appearance, Worksets, `exclusions.json` and the latest 500 task records (`updates.json`) under `%LOCALAPPDATA%\Rusty\Patch`. Records include package names, IDs, versions, manager, UTC times, outcome and available exit code, not raw console output. **Export all JSON** writes this history to a new file; review it before sharing. The plan is not saved or resumed automatically.
+
+## Worksets and offline guide
+
+Open **Worksets** from the sidebar or press **Ctrl+Alt+J**. Search page names,
+saved worksets and the built-in guide. Press Enter to open the first matching page.
+Choose **Build**, add pages in the order you use them, rearrange the steps and
+save a named workset. Reopen it under **Saved** and choose a step to go there.
+Press **Ctrl+Alt+J** again to pick up at the next step. A step changes the view;
+it never automatically runs a command. Up to 24 worksets are stored locally in
+`worksets.txt` alongside appearance settings.
+
+## Build
+
+Use stable Rust with the MSVC toolchain, Visual Studio C++ build tools and the Windows SDK. Run `cargo test --locked` and `cargo clippy --locked --all-targets -- -D warnings`.
+
+For the native static-CRT build, run `.\release.ps1 -Architecture x64` or `.\release.ps1 -Architecture arm64` with the corresponding Rust target and MSVC libraries installed. Run tests on the target architecture when cross-compiling.
+
+### Build the Windows installer
+
+From the repository root in PowerShell 7.3 or later, with the .NET 8 SDK or newer:
+
+```powershell
+.\release.ps1 -Architecture x64
+.\installer\build.ps1 -Architecture x64
+```
+
+Use `arm64` in both commands for Windows on Arm. The installer script restores WiX 5.0.2
+in a temporary folder and checks the packaged executable against the ZIP before writing
+the MSI to `dist`.
