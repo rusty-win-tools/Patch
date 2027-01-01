@@ -13,10 +13,21 @@ public sealed partial class MainWindow
     private bool applyingBatch;
     private int batchPage;
 
+    private static CheckBox Consent(string text)
+    {
+        var box = new CheckBox
+        {
+            Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap },
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        AutomationProperties.SetName(box, text);
+        return box;
+    }
+
     private async Task<bool> AuthorizeRefreshAsync(string message)
     {
         if (hostClosing || hostDialog) return false;
-        var consent = new CheckBox { Content = "I reviewed and authorize these manager actions." };
+        var consent = Consent("I reviewed and authorize these manager actions.");
         var prompt = new ContentDialog
         {
             XamlRoot = Root.XamlRoot, RequestedTheme = Root.RequestedTheme, Title = "Refresh selected sources?",
@@ -52,20 +63,25 @@ public sealed partial class MainWindow
         int done = batchResults.Count - CountBatch("Running");
         var meter = new ProgressBar { Maximum = lastBatch.Length, Value = done };
         AutomationProperties.SetName(meter, "Finished update tasks");
-        batchPanel.Children.Add(Heading(applyingBatch ? "Batch in progress" : "Last batch"));
-        batchPanel.Children.Add(Label($"{done} of {lastBatch.Length} finished"));
+        batchPanel.Children.Add(Row(Heading(applyingBatch ? "Batch in progress" : "Last batch"), new Grid(),
+            RustyUi.Badge($"{done:N0} of {lastBatch.Length:N0} finished")));
         batchPanel.Children.Add(meter);
         var restart = CountBatch("Restart");
         if (restart > 0)
             batchPanel.Children.Add(Note($"{restart} package(s) reported a restart is required. Save work and restart when ready."));
         if (!running)
         {
-            batchPanel.Children.Add(Note("Manager exit codes do not prove the installed version. Check updates again before preparing another plan."));
-            batchPanel.Children.Add(Line(ActionButton("View activity", () => Navigate(4)), ActionButton("Check again", () => CheckAsync(false))));
+            batchPanel.Children.Add(Hint("Manager exit codes do not prove the installed version. Check updates again before preparing another plan."));
+            batchPanel.Children.Add(RustyUi.Toolbar(ActionButton("View activity", () => Navigate(4)), ActionButton("Check again", () => CheckAsync(false))));
         }
         if (lastBatch.Length > 30)
             batchPanel.Children.Add(Pager(index, lastBatch.Length, (lastBatch.Length + 29) / 30,
                 next => { RenderBatch(next); return Task.CompletedTask; }));
+        Grid Columns(FrameworkElement target, FrameworkElement result, FrameworkElement exit, FrameworkElement action) =>
+            running ? RustyUi.Cells((target, 2.8), (result, 3.6), (exit, 1.2))
+                : RustyUi.Cells((target, 2.8), (result, 3.6), (exit, 1.2), (action, 1.2));
+        var table = Stack(TableHead(Columns(RustyUi.Cell("Target", muted: true), RustyUi.Cell("Outcome", muted: true),
+            RustyUi.Cell("Exit code", numeric: true, muted: true), RustyUi.Cell("Activity", muted: true))));
         foreach (var target in lastBatch.Skip(index * 30).Take(30))
         {
             var package = PackageId(target);
@@ -73,26 +89,27 @@ public sealed partial class MainWindow
             bool unconfirmed = recorded && !applyingBatch && result.GetProperty("status").ToString() == "Running";
             var label = !recorded ? applyingBatch ? "Queued" : "Not run" :
                 unconfirmed ? "Unconfirmed" : result.GetProperty("label").ToString();
-            var status = Label(label);
-            var details = new StackPanel { Spacing = 4, Children =
-            {
-                Note(package), Caption($"{target.GetProperty("name")}  ·  {Transition(target)}")
-            }};
+            var details = Detail(target.GetProperty("name").ToString(), $"{package}\n{Transition(target)}");
+            var detail = "";
+            var exit = RustyUi.Cell("—", numeric: true);
+            exit.IsTextSelectionEnabled = true;
+            exit.TextWrapping = TextWrapping.Wrap;
+            exit.TextTrimming = TextTrimming.None;
             if (recorded)
             {
-                var detail = unconfirmed ? "No final result was saved. Check installed versions before retrying." : result.GetProperty("detail").ToString();
+                detail = unconfirmed ? "No final result was saved. Check installed versions before retrying." : result.GetProperty("detail").ToString();
                 if (result.GetProperty("exit").ValueKind == JsonValueKind.Number)
                 {
                     uint code = result.GetProperty("exit").GetUInt32();
-                    detail += $"   ·   Exit {code} (0x{code:X8})";
+                    exit.Text = $"{code}\n0x{code:X8}";
                 }
-                details.Children.Add(Note(detail));
             }
             FrameworkElement action = recorded && !running
                 ? ActionButton("Details", () => ViewEntryAsync(result))
                 : new Grid();
             if (action is Button) AutomationProperties.SetName(action, $"View activity for {package}");
-            batchPanel.Children.Add(Card(Row(status, details, action)));
+            table.Children.Add(TableRow(Columns(details, Detail(label, detail), exit, action)));
         }
+        batchPanel.Children.Add(Card(table));
     }
 }

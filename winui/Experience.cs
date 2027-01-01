@@ -31,21 +31,59 @@ public sealed partial class MainWindow
     private int Selected => state.ValueKind == JsonValueKind.Object ? state.GetProperty("selected").GetInt32() : 0;
 
     private static TextBlock Note(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
-    private static StackPanel Line(params UIElement[] children)
+    private static TextBlock Hint(string text)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        foreach (var child in children) row.Children.Add(child);
-        return row;
+        var hint = Caption(text);
+        hint.TextWrapping = TextWrapping.Wrap;
+        hint.TextTrimming = TextTrimming.None;
+        hint.VerticalAlignment = VerticalAlignment.Center;
+        return hint;
+    }
+
+    private static StackPanel Stack(params UIElement[] items)
+    {
+        var panel = new StackPanel { Spacing = 8 };
+        foreach (var item in items) panel.Children.Add(item);
+        return panel;
+    }
+
+    private static StackPanel Detail(string name, string detail)
+    {
+        var text = Note(name);
+        text.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        var content = Stack(text);
+        content.Spacing = 2;
+        if (detail.Length > 0)
+        {
+            var secondary = Hint(detail);
+            secondary.IsTextSelectionEnabled = true;
+            content.Children.Add(secondary);
+        }
+        return content;
+    }
+
+    private static Border TableHead(Grid cells)
+    {
+        var head = RustyUi.Inset(cells);
+        head.Padding = new(10, 6, 10, 6);
+        return head;
+    }
+
+    private static Grid TableRow(Grid cells)
+    {
+        cells.Margin = new(10, 4, 10, 4);
+        return cells;
     }
 
     private Grid PageBody(StackPanel body, FrameworkElement? tools = null)
     {
-        var label = Caption("");
-        var meter = new ProgressBar { IsIndeterminate = true };
+        var label = Hint("");
+        var meter = new ProgressBar();
+        AutomationProperties.SetName(meter, "Manager job progress");
         var status = new StackPanel { Spacing = 7, Visibility = Visibility.Collapsed, Children =
         {
-            Row(new ProgressRing { Width = 22, Height = 22, IsActive = true }, label,
-                Line(ActionButton("Progress", () => Navigate(applyingBatch ? 1 : 2)), ActionButton("Stop after current", StopAsync))),
+            Row(new FontIcon { Glyph = "\uE895", FontSize = 16 }, label,
+                RustyUi.Toolbar(ActionButton("Progress", () => Navigate(applyingBatch ? 1 : 2)), ActionButton("Stop after current", StopAsync))),
             meter
         }};
         indicators.Add((status, label, meter));
@@ -65,7 +103,7 @@ public sealed partial class MainWindow
         grid.RowDefinitions.Add(new() { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new());
         grid.Children.Add(header);
-        var scroll = new ScrollViewer { Content = body };
+        var scroll = new ScrollViewer { Content = body, Padding = new(0, 0, 6, 6) };
         Grid.SetRow(scroll, 1);
         grid.Children.Add(scroll);
         return grid;
@@ -110,6 +148,7 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(findExcluded, "Search exclusions");
         AutomationProperties.SetName(findActivity, "Search activity");
         AutomationProperties.SetName(outcome, "Filter task outcomes");
+        ToolTipService.SetToolTip(search, "Search updates (Ctrl+F). Press Esc to clear the filters.");
         search.TextChanged += async (_, _) =>
         {
             if (resetting) return;
@@ -122,21 +161,21 @@ public sealed partial class MainWindow
         findExcluded.TextChanged += (_, _) => ExclusionsPage(0);
         findActivity.TextChanged += (_, _) => HistoryPage(0);
         outcome.SelectionChanged += (_, _) => HistoryPage(0);
-        AddPage("Updates", "\uE895", PageBody(updates, Row(manager, search, Line(scope, ActionButton("Reset", ResetFiltersAsync)))), () => ShowAsync(0),
-            Line(PlanButton(), ActionButton("Check updates", () => CheckAsync(false), true)));
+        AddPage("Updates", "\uE895", PageBody(updates, Row(manager, search, RustyUi.Toolbar(scope, ActionButton("Reset", ResetFiltersAsync)))), () => ShowAsync(0),
+            RustyUi.Toolbar(PlanButton(), ActionButton("Check updates", () => CheckAsync(false), true)));
         AddPage("Review plan", "\uE9D5", PageBody(new StackPanel { Spacing = 14, Children = { plan, batchPanel } }), () => ShowAsync(1),
-            Line(ActionButton("Clear plan", ClearPlanAsync), ActionButton("Check updates", () => CheckAsync(false))));
+            RustyUi.Toolbar(ActionButton("Clear plan", ClearPlanAsync), ActionButton("Check updates", () => CheckAsync(false))));
         AddPage("Managers", "\uE8B7", PageBody(managers), () => ShowAsync(2),
-            Line(PlanButton(), ActionButton("Refresh sources…", () => CheckAsync(true)), ActionButton("Check updates", () => CheckAsync(false), true)));
+            RustyUi.Toolbar(PlanButton(), ActionButton("Refresh sources…", () => CheckAsync(true)), ActionButton("Check updates", () => CheckAsync(false), true)));
         AddPage("Exclusions", "\uE711", PageBody(exclusions, findExcluded), () => ShowAsync(3),
-            Line(PlanButton(), ActionButton("Check updates", () => CheckAsync(false), true)));
+            RustyUi.Toolbar(PlanButton(), ActionButton("Check updates", () => CheckAsync(false), true)));
         AddPage("Activity", "\uE81C", PageBody(activity, Row(outcome, findActivity, ActionButton("Reset", () =>
         {
             findActivity.Text = "";
             outcome.SelectedIndex = 0;
             return Task.CompletedTask;
         }))), () => ShowAsync(4),
-            Line(PlanButton(), ActionButton("Export all JSON", () => ExclusiveAsync(ExportAsync)), ActionButton("Check updates", () => CheckAsync(false))));
+            RustyUi.Toolbar(PlanButton(), ActionButton("Export all JSON", () => ExclusiveAsync(ExportAsync)), ActionButton("Check updates", () => CheckAsync(false))));
     }
 
     private Button PlanButton()
@@ -199,7 +238,7 @@ public sealed partial class MainWindow
         }
         if (state.ValueKind != JsonValueKind.Object) state = await CallAsync(new { op = "status" });
         if (view != index || running) return;
-        foreach (var button in planButtons) button.Content = $"Plan ({Selected})";
+        foreach (var button in planButtons) button.Content = $"Review plan ({Selected:N0})";
         string? blocked = state.GetProperty("blocked").GetString();
         ShowProfileWarning(blocked);
         if (blocked != null)
@@ -256,14 +295,13 @@ public sealed partial class MainWindow
         return $"{m.GetProperty("count")} updates" + (skipped > 0 ? $" · {skipped} skipped" : "");
     }
 
-    private void ManagersPage()
+    private Border ManagerPanel(JsonElement managerInfo, bool editable)
     {
-        managers.Children.Clear();
-        managers.Children.Add(Card(Note("Choose sources for this session. Changes clear prior checks and the plan. No manager is installed or enabled in Windows by Patch.")));
-        foreach (var m in Managers)
+        var name = managerInfo.GetProperty("name").ToString();
+        var enabled = !disabled.Contains(name);
+        var panel = Stack();
+        if (editable)
         {
-            var name = m.GetProperty("name").ToString();
-            var enabled = !disabled.Contains(name);
             var toggle = ActionButton(enabled ? "Turn off" : "Turn on", () => ExclusiveAsync(async () =>
             {
                 if (Selected != 0 && !await ConfirmAsync("Change managers?", "The current plan and listings will be cleared.", "Change")) return;
@@ -273,18 +311,26 @@ public sealed partial class MainWindow
                 await ShowAsync(view);
             }));
             AutomationProperties.SetName(toggle, $"{toggle.Content} {name}");
-            var card = new StackPanel { Spacing = 7, Children =
-            {
-                Row(Heading(name), Caption(enabled ? ManagerStatus(m) : "Off for this session"), toggle),
-                Label(m.GetProperty("source").ToString()), Note(m.GetProperty("setup").ToString())
-            }};
-            if (m.GetProperty("at").ValueKind == JsonValueKind.String)
-                card.Children.Add(Caption($"{m.GetProperty("version")}  ·  {m.GetProperty("at").GetDateTimeOffset().ToLocalTime():g}"));
-            if (m.GetProperty("skipped").ValueKind == JsonValueKind.Number && m.GetProperty("skipped").GetInt32() > 0)
-                card.Children.Add(Note("Partial listing. Ambiguous, held annotations with unsupported formats and truncated rows are never guessed."));
-            if (m.GetProperty("error").GetString() is string error) card.Children.Add(Note(error));
-            managers.Children.Add(Card(card));
+            panel.Children.Add(RustyUi.Toolbar(Heading(name), toggle));
         }
+        else panel.Children.Add(Heading(name));
+        panel.Children.Add(RustyUi.Badge(enabled ? ManagerStatus(managerInfo) : "Off for this session"));
+        panel.Children.Add(Note(managerInfo.GetProperty("source").ToString()));
+        if (managerInfo.GetProperty("at").ValueKind == JsonValueKind.String)
+            panel.Children.Add(Hint($"{managerInfo.GetProperty("version")}  ·  {managerInfo.GetProperty("at").GetDateTimeOffset().ToLocalTime():g}"));
+        if (managerInfo.GetProperty("error").GetString() is string error) panel.Children.Add(Note(error));
+        if (managerInfo.GetProperty("skipped").ValueKind == JsonValueKind.Number && managerInfo.GetProperty("skipped").GetInt32() > 0)
+            panel.Children.Add(Note("Partial listing. Ambiguous, truncated or unsupported rows are skipped, including unrecognized hold annotations."));
+        panel.Children.Add(Hint(managerInfo.GetProperty("setup").ToString()));
+        return Card(panel);
+    }
+
+    private void ManagersPage()
+    {
+        managers.Children.Clear();
+        managers.Children.Add(Hint("Choose managers for this session. Changing a manager clears the listings and plan. Patch does not install or enable managers in Windows."));
+        managers.Children.Add(RustyUi.Tiles(Managers.Select(m => ManagerPanel(m, true)), 234, 3));
+        managers.Children.Add(RustyUi.Inset(Hint("Check updates reads listings from configured feeds. Refresh sources also requests catalog updates and can change Scoop and its buckets.")));
     }
 
     private Task CheckAsync(bool refresh) => ExclusiveAsync(async () =>
@@ -358,12 +404,10 @@ public sealed partial class MainWindow
                 batchPage = 0;
             }
             foreach (var panel in applying ? new[] { updates, managers, exclusions, activity } : new[] { updates, plan, exclusions, activity })
-                panel.Children.Add(Card(new StackPanel { Spacing = 8, Children =
-                {
-                    Note(applying ? "Review individual outcomes while the manager finishes. Activity reloads after the batch." :
-                        "Source checks are in progress. Listings will be available after the checks finish."),
-                    ActionButton(applying ? "View batch" : "View sources", () => Navigate(applying ? 1 : 2))
-                }}));
+                panel.Children.Add(Stack(RustyUi.Empty("\uE895", applying ? "Applying the reviewed plan" : "Checking managers",
+                    applying ? "Review individual outcomes while the manager finishes. Activity reloads after the batch." :
+                        "Listings will be available after the source checks finish."),
+                    ActionButton(applying ? "View batch" : "View sources", () => Navigate(applying ? 1 : 2))));
             RenderBatch(batchPage);
             GoTo(applying ? 1 : 2);
             while (true)
@@ -371,15 +415,7 @@ public sealed partial class MainWindow
                 await Task.Delay(240);
                 var result = await CallAsync(new { op = "poll" });
                 foreach (var report in result.GetProperty("managers").EnumerateArray())
-                {
-                    var card = new StackPanel { Spacing = 7, Children =
-                    {
-                        Heading(report.GetProperty("name").ToString()), Label(ManagerStatus(report)),
-                        Caption($"{report.GetProperty("version")}  ·  {report.GetProperty("source")}")
-                    }};
-                    if (report.GetProperty("error").GetString() is string error) card.Children.Add(Note(error));
-                    managers.Children.Add(Card(card));
-                }
+                    managers.Children.Add(ManagerPanel(report, false));
                 var entries = result.GetProperty("entries");
                 foreach (var entry in entries.EnumerateArray())
                     batchResults[PackageId(entry.GetProperty("package"))] = entry.Clone();
@@ -422,18 +458,53 @@ public sealed partial class MainWindow
     private Grid Pager(int index, int count, int pages, Func<int, Task> show)
     {
         var previous = ActionButton("Previous", () => show(index - 1));
-        previous.Visibility = ShowIf(index > 0);
+        previous.IsEnabled = index > 0;
         var next = ActionButton("Next", () => show(index + 1));
-        next.Visibility = ShowIf(index + 1 < pages);
-        return Row(previous, Caption($"{count} matches  ·  Page {index + 1} of {pages}"), next);
+        next.IsEnabled = index + 1 < pages;
+        var navigation = RustyUi.Toolbar(previous, next);
+        navigation.Visibility = ShowIf(pages > 1);
+        return Row(Hint($"{count:N0} matches" + (pages > 1 ? $"  ·  Page {index + 1:N0} of {pages:N0}" : "")), new Grid(), navigation);
     }
 
     private static string Transition(JsonElement p) => $"{p.GetProperty("installed")} → {p.GetProperty("available")}";
     private static string PackageId(JsonElement p) => $"{p.GetProperty("manager")}  ·  {p.GetProperty("id")}";
-    private static StackPanel Description(JsonElement p) => new() { Spacing = 3, Children =
+
+    private static Grid PackageColumns(FrameworkElement package, FrameworkElement source, FrameworkElement installed,
+        FrameworkElement available, FrameworkElement? choice, FrameworkElement? actions)
     {
-        Label(p.GetProperty("name").ToString()), Note(PackageId(p)), Note(Transition(p))
-    }};
+        var columns = new List<(FrameworkElement, double)>();
+        if (choice != null) columns.Add((choice, .6));
+        columns.Add((package, 2.4));
+        columns.Add((source, 1.85));
+        columns.Add((installed, 1.26));
+        columns.Add((available, 1.26));
+        if (actions != null) columns.Add((actions, choice == null ? 1.25 : 2.2));
+        return RustyUi.Cells(columns.ToArray());
+    }
+
+    private static Border PackageHeader(bool selectable, bool actions) => TableHead(PackageColumns(
+        RustyUi.Cell("Package / ID", muted: true), RustyUi.Cell("Manager / feed", muted: true),
+        RustyUi.Cell("Installed", numeric: true, muted: true), RustyUi.Cell("Available", numeric: true, muted: true),
+        selectable ? RustyUi.Cell("Plan", muted: true) : null, actions ? RustyUi.Cell("Actions", muted: true) : null));
+
+    private Grid PackageRow(JsonElement package, CheckBox? choice, FrameworkElement? actions)
+    {
+        var name = package.GetProperty("name").ToString();
+        var id = package.GetProperty("id").ToString();
+        var managerName = package.GetProperty("manager").ToString();
+        var source = Managers.First(m => m.GetProperty("name").ToString() == managerName).GetProperty("source").ToString();
+        TextBlock Version(string key)
+        {
+            var value = RustyUi.Cell(package.GetProperty(key).ToString(), numeric: true);
+            value.IsTextSelectionEnabled = true;
+            value.TextWrapping = TextWrapping.Wrap;
+            value.TextTrimming = TextTrimming.None;
+            return value;
+        }
+        var title = Detail(name, name == id ? "" : id);
+        var feed = Detail(managerName, source);
+        return TableRow(PackageColumns(title, feed, Version("installed"), Version("available"), choice, actions));
+    }
 
     private async Task UpdatesAsync(int index)
     {
@@ -442,22 +513,13 @@ public sealed partial class MainWindow
         if (!state.GetProperty("checked").GetBoolean())
         {
             updates.Children.Clear();
-            updates.Children.Add(Card(new StackPanel { Spacing = 10, Children =
-            {
-                Heading("Review available upgrades"),
-                Note("Patch starts offline. Checking installed package managers may contact configured feeds. Nothing is updated until you approve the exact plan."),
-                Note(Enabled.Length > 0 ? "Selected: " + string.Join(", ", Enabled) : "No managers selected."),
-                ActionButton("Choose managers", () => Navigate(2))
-            }}));
-            foreach (var source in Managers)
-            {
-                var name = source.GetProperty("name").ToString();
-                updates.Children.Add(Card(new StackPanel { Spacing = 5, Children =
-                {
-                    Label($"{name}   ·   {(disabled.Contains(name) ? "Off" : "Not checked")}"),
-                    Caption(source.GetProperty("source").ToString()), Note(source.GetProperty("setup").ToString())
-                }}));
-            }
+            var enabled = Enabled;
+            updates.Children.Add(RustyUi.Empty("\uE895", enabled.Length == 0 ? "Choose managers before checking" : "No listings checked yet",
+                "Patch starts offline. Check updates (F5) may contact configured feeds. Nothing is updated until you approve the exact plan."));
+            updates.Children.Add(Row(new FontIcon { Glyph = "\uE8B7", FontSize = 16 },
+                Hint(enabled.Length > 0 ? $"Selected: {string.Join(", ", enabled)}" : "No managers selected."),
+                ActionButton("Choose managers", () => Navigate(2))));
+            updates.Children.Add(RustyUi.Tiles(Managers.Select(m => ManagerPanel(m, false)), 220, 3));
             return;
         }
         var data = await CallAsync(Filters("updates", index));
@@ -465,55 +527,77 @@ public sealed partial class MainWindow
         var blocked = data.GetProperty("blocked").GetString();
         ShowProfileWarning(blocked);
         page = data.GetProperty("page").GetInt32();
+        var focused = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Root.XamlRoot) as CheckBox;
+        var restore = focused?.FocusState == FocusState.Keyboard ? focused.Tag as string : null;
         updates.Children.Clear();
-        var stats = string.Join("   ·   ", Managers.Where(m => !disabled.Contains(m.GetProperty("name").ToString()))
-            .Select(m => $"{m.GetProperty("name")}: {ManagerStatus(m)}"));
-        updates.Children.Add(Row(new FontIcon { Glyph = "\uE946" }, Note(stats), ActionButton("Sources", () => Navigate(2))));
+        var sources = RustyUi.Toolbar(Managers.Where(m => !disabled.Contains(m.GetProperty("name").ToString()))
+            .Select(m => RustyUi.Badge($"{m.GetProperty("name")}: {ManagerStatus(m)}")).ToArray());
+        sources.Children.Add(ActionButton("Managers", () => Navigate(2)));
+        updates.Children.Add(sources);
         var hiddenSelections = data.GetProperty("hidden").GetInt32();
         var addable = data.GetProperty("addable").GetInt32();
         var addCount = Math.Min(addable, 500 - Selected);
-        updates.Children.Add(Caption(blocked != null ? "Listings only. Exclusions and eligibility cannot be verified." :
+        var totals = Hint(blocked != null ? "Listings only. Exclusions and eligibility cannot be verified." :
             $"{state.GetProperty("eligible")} eligible  ·  {state.GetProperty("held")} held  ·  {state.GetProperty("excludedUpdates")} excluded" +
-            (hiddenSelections > 0 ? $"  ·  {hiddenSelections} selections hidden by filters" : "")));
+            (hiddenSelections > 0 ? $"\n{hiddenSelections} selections hidden by filters" : ""));
         var add = ActionButton("Add all matches", () => ChangeAsync(Filters("addMatches")));
         add.IsEnabled = addCount > 0;
+        ToolTipService.SetToolTip(add, $"Add {addCount:N0} eligible updates across all pages");
         var remove = ActionButton("Remove matches", () => ChangeAsync(Filters("removeMatches")));
         remove.IsEnabled = blocked == null && Selected > hiddenSelections;
         var clear = ActionButton("Clear plan", ClearPlanAsync);
         clear.IsEnabled = Selected > 0;
-        updates.Children.Add(Line(add, remove, ActionButton($"Review plan ({data.GetProperty("selected")})", () => Navigate(1), true), clear));
-        if (addable > addCount) updates.Children.Add(Caption($"The 500-item limit allows {addCount} of {addable} additional matches. Narrow the search to choose others."));
+        var actions = RustyUi.Toolbar(add, remove, clear);
+        actions.HorizontalAlignment = HorizontalAlignment.Right;
+        updates.Children.Add(RustyUi.Pair(totals, actions, 670, .72));
+        if (addable > addCount) updates.Children.Add(Hint($"The 500-item limit allows {addCount} of {addable} additional matches. Narrow the search to choose others."));
         int count = data.GetProperty("count").GetInt32();
         if (count == 0)
         {
-            updates.Children.Add(Card(Note("No matching recognized updates. Check your filters, exclusions and manager availability before assuming everything is up to date.")));
+            updates.Children.Add(RustyUi.Empty("\uE721", "No matching recognized updates",
+                "Reset filters with Esc and check exclusions and manager availability before assuming everything is up to date."));
             return;
         }
         updates.Children.Add(Pager(page, count, data.GetProperty("pages").GetInt32(), UpdatesAsync));
+        var table = Stack(PackageHeader(selectable: true, actions: true));
+        table.Spacing = 5;
         foreach (var row in data.GetProperty("rows").EnumerateArray())
         {
             var p = row.GetProperty("package");
             var key = row.GetProperty("key");
             bool include = row.GetProperty("selected").GetBoolean(), allowed = row.GetProperty("eligible").GetBoolean();
             bool hidden = row.GetProperty("excluded").GetBoolean();
-            var pick = new CheckBox { IsChecked = include, IsEnabled = allowed && (include || Selected < 500), MinWidth = 30 };
-            AutomationProperties.SetName(pick, $"Include {PackageId(p)}");
+            var pick = new CheckBox
+            {
+                IsChecked = include, IsEnabled = allowed && (include || Selected < 500),
+                Tag = PackageId(p), MinWidth = 28, Padding = new(0), VerticalAlignment = VerticalAlignment.Center
+            };
+            if (pick.IsEnabled && restore == PackageId(p))
+                pick.Loaded += (_, _) => pick.Focus(FocusState.Keyboard);
+            AutomationProperties.SetName(pick, $"Include {PackageId(p)}, {Transition(p)}");
             pick.Click += async (_, _) =>
             {
                 pick.IsChecked = include;
                 await GuardAsync(() => ChangeAsync(new { op = "select", key, include = !include }));
             };
-            var actions = Line();
-            if (p.GetProperty("held").GetBoolean()) actions.Children.Add(Caption("Held"));
-            else if (allowed) actions.Children.Add(ActionButton("Review", () => Navigate(1, key)));
+            var rowActions = RustyUi.Toolbar();
+            if (p.GetProperty("held").GetBoolean()) rowActions.Children.Add(RustyUi.Badge("Held"));
+            else if (allowed)
+            {
+                var review = ActionButton("Review", () => Navigate(1, key));
+                AutomationProperties.SetName(review, $"Review only {PackageId(p)}");
+                rowActions.Children.Add(review);
+            }
+            if (hidden) rowActions.Children.Add(RustyUi.Badge("Excluded"));
             if (blocked == null)
-                actions.Children.Add(ActionButton(hidden ? "Restore" : "Exclude",
-                    () => ChangeAsync(new { op = hidden ? "restore" : "exclude", key })));
-            var description = Description(p);
-            description.Children.Add(Caption(Managers.First(m => m.GetProperty("name").ToString() == p.GetProperty("manager").ToString())
-                .GetProperty("source").ToString() + (hidden ? "  ·  Excluded" : "")));
-            updates.Children.Add(Card(Row(pick, description, actions)));
+            {
+                var toggle = ActionButton(hidden ? "Restore" : "Exclude", () => ChangeAsync(new { op = hidden ? "restore" : "exclude", key }));
+                AutomationProperties.SetName(toggle, $"{toggle.Content} {PackageId(p)}");
+                rowActions.Children.Add(toggle);
+            }
+            table.Children.Add(PackageRow(p, pick, rowActions));
         }
+        updates.Children.Add(Card(table));
     }
 
     private async Task PlanAsync(JsonElement? key)
@@ -524,14 +608,12 @@ public sealed partial class MainWindow
         {
             if (lastBatch.Length != 0)
             {
-                plan.Children.Add(Line(Caption("No updates selected."), ActionButton("Browse updates", () => Navigate(0))));
+                plan.Children.Add(RustyUi.Toolbar(Hint("No updates selected."), ActionButton("Browse updates", () => Navigate(0))));
                 return;
             }
-            plan.Children.Add(Card(new StackPanel { Spacing = 8, Children =
-            {
-                Heading("No updates selected"), Note("Choose updates individually or add all eligible matches across pages. A plan can include up to 500 packages."),
-                ActionButton("Browse updates", () => Navigate(0), true)
-            }}));
+            plan.Children.Add(RustyUi.Empty("\uE9D5", "No updates selected",
+                "Choose updates individually or add eligible matches across pages. A plan can include up to 500 packages."));
+            plan.Children.Add(ActionButton("Browse updates", () => Navigate(0), true));
             return;
         }
         var data = await CallAsync(new { op = "review", key });
@@ -539,20 +621,30 @@ public sealed partial class MainWindow
         var items = data.GetProperty("items").EnumerateArray().ToArray();
         var ticket = data.GetProperty("ticket").GetUInt64();
         plan.Children.Clear();
-        plan.Children.Add(Heading($"{items.Length} proposed updates"));
-        plan.Children.Add(Note(key == null ? "Includes all choices, even those hidden by filters. Each package is rechecked before applying." :
+        var heading = Heading(items.Length == 1 ? "1 proposed update" : $"{items.Length:N0} proposed updates");
+        plan.Children.Add(key.HasValue
+            ? Row(heading, new Grid(), ActionButton($"Back to batch ({Selected:N0})", () => Navigate(1))) : heading);
+        plan.Children.Add(Hint(key == null ? "Review every row, including choices hidden by filters. Each package is rechecked before applying." :
             "This review covers one update only. Starting it clears any other selections."));
-        if (key.HasValue) plan.Children.Add(ActionButton($"Back to batch ({Selected})", () => Navigate(1)));
+        var targets = new ListView { SelectionMode = ListViewSelectionMode.None, MaxHeight = 425 };
+        AutomationProperties.SetName(targets, "Exact packages, feeds and versions in this review");
         foreach (var p in items)
         {
             var id = p.GetProperty("id").ToString();
             var name = p.GetProperty("manager").ToString();
-            var description = Description(p);
-            var feed = Managers.First(m => m.GetProperty("name").ToString() == name);
-            description.Children.Add(Caption(feed.GetProperty("source").ToString()));
-            FrameworkElement remove = key.HasValue ? new Grid() :
-                ActionButton("Remove", () => ChangeAsync(new { op = "select", key = new { manager = name, id }, include = false }));
-            plan.Children.Add(Card(Row(new FontIcon { Glyph = "\uE895" }, description, remove)));
+            Button? remove = null;
+            if (!key.HasValue)
+            {
+                remove = ActionButton("Remove", () => ChangeAsync(new { op = "select", key = new { manager = name, id }, include = false }));
+                AutomationProperties.SetName(remove, $"Remove {PackageId(p)} from plan");
+            }
+            var row = new ListViewItem
+            {
+                Style = StyleFor("ResultItem"), Padding = new(0), Margin = new(0, 2, 0, 2),
+                Content = PackageRow(p, null, remove)
+            };
+            AutomationProperties.SetName(row, $"{PackageId(p)}, {Transition(p)}");
+            targets.Items.Add(row);
         }
         string caution = "Save work and close affected apps. Managers may download and run installers and scripts, add dependencies, request permission or require a restart. There is no automatic rollback.";
         if (items.Any(p => p.GetProperty("manager").ToString() == "WinGet"))
@@ -561,7 +653,7 @@ public sealed partial class MainWindow
             caution += "\n\nChocolatey uses --yes to approve prompts and scripts. Review package terms before proceeding.";
         if (items.Any(p => p.GetProperty("manager").ToString() == "Scoop"))
             caution += "\n\nScoop targets a package name. Its bucket version may change, and Scoop or its buckets may refresh.";
-        var consent = new CheckBox { Content = "I reviewed the targets and authorize these manager actions." };
+        var consent = Consent("I reviewed the targets and authorize these manager actions.");
         var apply = ActionButton("Apply updates", () => ExclusiveAsync(async () =>
         {
             if (token != planRevision || consent.IsChecked != true || !await ConfirmAsync($"Apply {items.Length} reviewed updates?", caution, "Apply updates")) return;
@@ -571,20 +663,36 @@ public sealed partial class MainWindow
         apply.Visibility = Visibility.Collapsed;
         consent.Checked += (_, _) => apply.Visibility = Visibility.Visible;
         consent.Unchecked += (_, _) => apply.Visibility = Visibility.Collapsed;
-        plan.Children.Add(Card(new StackPanel { Spacing = 10, Children = { Note(caution), consent, apply } }));
+        var packages = Card(Stack(PackageHeader(selectable: false, actions: !key.HasValue), targets));
+        var authorize = Card(Stack(Heading("Before applying"), Note(caution), consent, apply));
+        plan.Children.Add(RustyUi.Pair(packages, authorize, 1090, 1.9));
     }
 
     private void ExclusionsPage(int index)
     {
         if (excluded.ValueKind != JsonValueKind.Array) return;
         exclusions.Children.Clear();
-        exclusions.Children.Add(Note("Excluded manager IDs stay out of plans across restarts. Restoring one does not update it or change manager pins."));
+        exclusions.Children.Add(Hint("Excluded manager IDs stay out of plans across restarts. Restoring one does not update it or change manager pins."));
         var rows = excluded.EnumerateArray().Where(e => PackageId(e).Contains(findExcluded.Text.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
-        if (rows.Length == 0) exclusions.Children.Add(Card(Note("No matching exclusions.")));
-        else exclusions.Children.Add(Pager(index, rows.Length, (rows.Length + 29) / 30, i => { ExclusionsPage(i); return Task.CompletedTask; }));
+        if (rows.Length == 0)
+        {
+            exclusions.Children.Add(excluded.GetArrayLength() == 0
+                ? RustyUi.Empty("\uE711", "No excluded packages", "Use Exclude on an update to keep that exact package and manager out of future plans.")
+                : RustyUi.Empty("\uE721", "No matching exclusions", "Clear the search with Esc to see all exclusions."));
+            return;
+        }
+        exclusions.Children.Add(Pager(index, rows.Length, (rows.Length + 29) / 30, i => { ExclusionsPage(i); return Task.CompletedTask; }));
+        static Grid Entry(FrameworkElement source, FrameworkElement id, FrameworkElement action) =>
+            RustyUi.Cells((source, 1.35), (id, 4), (action, 1.1));
+        var table = Stack(TableHead(Entry(RustyUi.Cell("Manager", muted: true), RustyUi.Cell("Package ID", muted: true),
+            RustyUi.Cell("Action", muted: true))));
         foreach (var key in rows.Skip(index * 30).Take(30))
-            exclusions.Children.Add(Card(Row(new FontIcon { Glyph = "\uE711" }, Note(PackageId(key)),
-                ActionButton("Restore", () => ChangeAsync(new { op = "restore", key })))));
+        {
+            var restore = ActionButton("Restore", () => ChangeAsync(new { op = "restore", key }));
+            AutomationProperties.SetName(restore, $"Restore {PackageId(key)}");
+            table.Children.Add(TableRow(Entry(Note(key.GetProperty("manager").ToString()), Note(key.GetProperty("id").ToString()), restore)));
+        }
+        exclusions.Children.Add(Card(table));
     }
 
     private Task ViewEntryAsync(JsonElement entry)
@@ -599,7 +707,7 @@ public sealed partial class MainWindow
     {
         if (history.ValueKind != JsonValueKind.Array) return;
         activity.Children.Clear();
-        activity.Children.Add(Note("Latest 500 update tasks. A successful exit does not verify the installed version. Check updates again to confirm."));
+        activity.Children.Add(Hint("Latest 500 update tasks. A successful exit does not verify the installed version. Check updates again to confirm."));
         var rows = history.EnumerateArray().Where(entry =>
         {
             var p = entry.GetProperty("package");
@@ -616,14 +724,27 @@ public sealed partial class MainWindow
             PackageId(entry.GetProperty("package")) == PackageId(selected.GetProperty("package"))
             && entry.GetProperty("started").GetString() == selected.GetProperty("started").GetString());
         if (focus >= 0) index = focus / 30;
-        if (rows.Length == 0) activity.Children.Add(Card(Note("No matching task history.")));
-        else activity.Children.Add(Pager(index, rows.Length, (rows.Length + 29) / 30, i => { HistoryPage(i); return Task.CompletedTask; }));
+        if (rows.Length == 0)
+        {
+            activity.Children.Add(history.GetArrayLength() == 0
+                ? RustyUi.Empty("\uE81C", "No update tasks recorded", "Outcomes and exit codes appear here after you authorize a plan.")
+                : RustyUi.Empty("\uE721", "No matching tasks", "Reset the outcome and search filters to see all recorded tasks."));
+            return;
+        }
+        activity.Children.Add(Pager(index, rows.Length, (rows.Length + 29) / 30, i => { HistoryPage(i); return Task.CompletedTask; }));
         for (int i = index * 30; i < Math.Min(rows.Length, (index + 1) * 30); i++)
         {
             var entry = rows[i];
             var p = entry.GetProperty("package");
-            var title = $"{entry.GetProperty("label")}  ·  {PackageId(p)}  ·  {Transition(p)}";
-            var text = $"{p.GetProperty("name")}   ·   {entry.GetProperty("source")}\n{entry.GetProperty("detail")}\nStarted {entry.GetProperty("started").GetDateTimeOffset():u}";
+            var status = entry.GetProperty("label").ToString();
+            var started = entry.GetProperty("started").GetDateTimeOffset();
+            var package = Stack(RustyUi.Cell(p.GetProperty("name").ToString()), RustyUi.Cell(PackageId(p), muted: true));
+            var when = Stack(RustyUi.Cell(started.ToLocalTime().ToString("g"), numeric: true),
+                RustyUi.Cell(entry.GetProperty("source").ToString(), muted: true));
+            package.Spacing = when.Spacing = 2;
+            var header = RustyUi.Cells((package, 2.4), (RustyUi.Cell(Transition(p), numeric: true), 1.6),
+                (RustyUi.Badge(status), 1.3), (when, 1.65));
+            var text = $"{PackageId(p)}   ·   {Transition(p)}\n{p.GetProperty("name")}   ·   {entry.GetProperty("source")}\n{entry.GetProperty("detail")}\nStarted {started:u}";
             if (entry.GetProperty("finished").ValueKind == JsonValueKind.String)
                 text += $"  ·  Finished {entry.GetProperty("finished").GetDateTimeOffset():u}";
             if (entry.GetProperty("exit").ValueKind == JsonValueKind.Number)
@@ -631,7 +752,9 @@ public sealed partial class MainWindow
                 var code = entry.GetProperty("exit").GetUInt32();
                 text += $"\nExit {code} (0x{code:X8})";
             }
-            var item = new Expander { Header = Note(title), Content = Note(text), IsExpanded = i == focus, HorizontalAlignment = HorizontalAlignment.Stretch };
+            var item = new Expander { Header = header, Content = Note(text), IsExpanded = i == focus,
+                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            AutomationProperties.SetName(item, $"{status}, {PackageId(p)}, {Transition(p)}, {started.ToLocalTime():g}");
             activity.Children.Add(item);
             if (i == focus) item.Loaded += (_, _) => item.StartBringIntoView();
         }
