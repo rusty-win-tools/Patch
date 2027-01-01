@@ -210,7 +210,7 @@ impl Engine {
                 .truncate(false)
                 .open(dir.join("session.lock"))?;
             lock.try_lock()
-                .context("Another Patch preview is managing this profile")?;
+                .context("Another Patch window is managing this profile")?;
             self.session = Some(lock);
         }
         self.run(&dir, request)
@@ -328,7 +328,7 @@ impl Engine {
             Err(error) => {
                 self.review = None;
                 let message = format!(
-                    "Cannot read the preview profile: {error:#}. Checks are available, but exclusions, history and update actions are disabled. Repair exclusions.json or updates.json in {} and reload.",
+                    "Cannot read the Patch profile: {error:#}. Checks are available, but exclusions, history and update actions are disabled. Repair exclusions.json or updates.json in {} and reload.",
                     dir.display()
                 );
                 self.blocked = Some(message.clone());
